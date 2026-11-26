@@ -1,5 +1,5 @@
 // Caches the app shell only. Event data always comes from the network.
-const CACHE = 'buzz-shell-v15'; // v15: the turn queue (turns.js)
+const CACHE = 'buzz-shell-v16'; // v16: m and the Message shortcut
 const SHELL = ['/', '/style.css', '/app.js', '/md.js', '/avatar.js', '/keys.js', '/suggest.js', '/turns.js', '/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', (e) => {
