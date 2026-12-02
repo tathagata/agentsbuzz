@@ -745,3 +745,97 @@ dialog.khelp { padding: 18px calc(var(--pad) + 4px); max-height: 85vh; overflow-
 .ps-right { margin-left: auto; min-width: 0; color: var(--muted); font-size: 0.85rem; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ps-sheet .msgs, .ps-sheet .thread, .ps-sheet .body, .ps-sheet .composer { margin-top: 6px; }
 @media (prefers-reduced-motion: reduce) { .ps-sheet, .ps-dim { animation: none; } }
+
+/* ---------- your turn: from one agent to the next ---------- */
+/* On the whole feed: who is waiting, and one button to start going through them */
+.startbar {
+  display: flex; align-items: center; gap: 10px; width: calc(100% - 2 * var(--pad)); margin: 12px var(--pad) 0;
+  padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface);
+  text-align: left; color: var(--text);
+}
+.startbar:hover { border-color: var(--muted); }
+.sb-faces { display: flex; flex: none; }
+.sb-faces .avatar { width: 28px; height: 28px; font-size: 0.62rem; letter-spacing: 0; box-shadow: 0 0 0 2px var(--surface); margin-left: -6px; }
+.sb-faces .avatar:first-child { margin-left: 0; }
+.sb-text { flex: 1; min-width: 0; font-weight: 600; font-size: 0.92rem; }
+.sb-go { display: flex; align-items: center; gap: 2px; font-weight: 700; color: var(--alert); }
+.sb-go svg, .ho-go svg, .ho-said svg, .ho-clear svg, .ho-close svg {
+  width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round;
+}
+
+/* The card a project opens on when its agent is waiting on you */
+.turn {
+  margin: 12px var(--pad) 4px; padding: 12px 14px 12px;
+  border-radius: var(--radius); background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--c) 45%, var(--line));
+  box-shadow: inset 3px 0 0 var(--c);
+}
+.turn.ask { background: color-mix(in srgb, var(--alert-bg) 60%, var(--surface)); }
+.tc-head { display: flex; align-items: center; gap: 10px; font-size: 0.8rem; color: var(--muted); }
+.tc-label { font-weight: 700; color: var(--text); letter-spacing: 0.01em; }
+.turn.ask .tc-label { color: var(--alert); }
+.tc-left { margin-left: auto; font-variant-numeric: tabular-nums; }
+.tc-dots { display: inline-flex; gap: 4px; align-items: center; }
+.tc-dots i { width: 6px; height: 6px; border-radius: 50%; border: 1.5px solid var(--muted); opacity: 0.7; }
+.tc-dots i.done { background: var(--ok); border-color: var(--ok); opacity: 1; }
+.tc-dots i.now { width: 14px; border-radius: 4px; background: var(--c); border-color: var(--c); opacity: 1; }
+.tc-who { margin-top: 8px; font-size: 0.82rem; color: var(--muted); }
+.tc-what { margin-top: 2px; font-size: 1.02rem; font-weight: 600; overflow-wrap: anywhere; }
+.tc-more { margin-top: 4px; padding: 0; border: 0; background: none; color: var(--pr); font-size: 0.85rem; }
+.turn .answers { margin-top: 8px; }
+.tc-compose { flex-wrap: wrap; }
+.tc-compose textarea { flex: 1 1 100%; }
+.tc-compose .quick { flex: 1 1 100%; }
+
+/* The next project slides in from the side, like turning a page */
+#view.arrive { animation: arrive 0.42s cubic-bezier(0.2, 0.8, 0.2, 1); }
+#view.arrive .turn { animation: turnglow 1.2s ease-out; }
+@keyframes arrive { from { opacity: 0; transform: translateX(28px); } }
+@keyframes turnglow { from { box-shadow: inset 3px 0 0 var(--c), 0 0 0 3px color-mix(in srgb, var(--c) 45%, transparent); } }
+
+/* Who is next: rises after you send, and (inside a project) carries you over by itself */
+.handoff {
+  position: fixed; left: 50%; bottom: calc(92px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  z-index: 60; width: min(560px, calc(100% - 32px)); overflow: hidden;
+  background: var(--raise); color: var(--text); border: 1px solid var(--line); border-radius: 16px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.4);
+  animation: handoffup 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.handoff[hidden] { display: none; }
+@keyframes handoffup { from { opacity: 0; transform: translate(-50%, 14px); } }
+.ho-said { display: flex; align-items: center; gap: 6px; padding: 8px 14px 0; font-size: 0.8rem; color: var(--ok); }
+.ho-said svg { width: 15px; height: 15px; }
+.ho-row { display: flex; align-items: center; gap: 4px; padding: 4px 6px 8px 4px; }
+.ho-next {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 0; border-radius: 12px;
+  background: none; color: inherit; text-align: left;
+}
+.ho-next:hover { background: color-mix(in srgb, var(--c) 12%, transparent); }
+.ho-next .avatar { width: 34px; height: 34px; flex: none; }
+.ho-body { flex: 1; min-width: 0; display: grid; }
+.ho-who { font-size: 0.82rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ho-who b { color: var(--text); }
+.ho-what { font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ho-go {
+  flex: none; display: flex; align-items: center; gap: 2px; padding: 6px 10px 6px 12px; border-radius: 999px;
+  background: var(--c); color: #0b1220; font-weight: 700; font-size: 0.88rem;
+}
+.ho-stay, .ho-close { flex: none; border: 0; background: none; color: var(--muted); padding: 8px 10px; font-size: 0.88rem; }
+.ho-stay:hover, .ho-close:hover { color: var(--text); }
+/* the countdown: a thin line in the next project's color fills along the bottom edge */
+.ho-timer { height: 3px; background: color-mix(in srgb, var(--c) 20%, transparent); }
+.ho-timer::after { content: ""; display: block; height: 100%; background: var(--c); transform-origin: left; animation: hotimer var(--ho-ms, 1800ms) linear forwards; }
+.handoff.held .ho-timer { visibility: hidden; }
+@keyframes hotimer { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+/* nobody left: a calm check that draws itself */
+.ho-clear { display: flex; align-items: center; gap: 10px; padding: 8px 14px 12px; font-weight: 700; }
+.ho-clear svg { width: 26px; height: 26px; color: var(--ok); stroke-width: 2.6; stroke-dasharray: 24; stroke-dashoffset: 24; animation: drawcheck 0.5s 0.1s ease-out forwards; }
+@keyframes drawcheck { to { stroke-dashoffset: 0; } }
+.dk-pill.nextturn { border-color: color-mix(in srgb, var(--alert) 60%, transparent); color: var(--alert); font-weight: 700; }
+
+@media (prefers-reduced-motion: reduce) {
+  #view.arrive, #view.arrive .turn, .handoff { animation: none; }
+  .ho-clear svg { animation: none; stroke-dashoffset: 0; }
+  /* still counts down, but without movement: the line is shown full and the move happens on time */
+  .ho-timer::after { animation: none; transform: none; }
+}
