@@ -353,11 +353,15 @@ assert.equal(await p.locator('.tray:not([hidden])').count(), 0);
   assert.equal((await (await fetch(BASE + '/api/replies?all=1')).json()).replies.length, before, 'Undo sends nothing');
   assert.equal(await need.count(), 1, 'and the agent still needs you');
 
-  // handling it refreshes "where you left off" at once, so no stale Answer is left behind
+  // in its project it is the turn card; handling it there leaves no stale Answer behind
   await p.evaluate(() => (location.hash = '#/f/latency-lab'));
-  await p.waitForFunction(() => /next capture sample/.test(document.querySelector('.leftoff .lo-line')?.textContent || ''));
-  await p.locator('.need', { hasText: 'next capture sample' }).locator('button', { hasText: 'Handled' }).tap();
-  await p.waitForFunction(() => !/next capture sample/.test(document.querySelector('.leftoff .lo-line')?.textContent || ''), null, { timeout: 5000 });
+  await p.waitForFunction(() => /next capture sample/.test(document.querySelector('.turn .tc-what')?.textContent || ''));
+  assert.equal(await p.locator('.need', { hasText: 'next capture sample' }).count(), 0, 'not shown twice: the lane leaves it to the turn card');
+  await p.locator('.turn button', { hasText: 'Handled' }).tap();
+  await p.waitForFunction(() => !document.getElementById('handoff').hidden);
+  if (await p.locator('#handoff .ho-stay').count()) await p.locator('#handoff .ho-stay').tap(); // stay to check this project
+  await p.waitForFunction(() => !/next capture sample/.test(document.querySelector('.turn')?.textContent || ''), null, { timeout: 5000 });
+  await p.waitForFunction(() => document.querySelector('.leftoff') && !/^Answer/.test(document.querySelector('.leftoff')?.textContent || ''), null, { timeout: 5000 });
   await j('/api/events', [{ project: 'latency-lab', harness: 'claude-code', agent: 'claude', session_id: 'l3', kind: 'blocked', needs_you: true, summary: 'Need the next capture sample', ts: Date.now() }]);
   await p.evaluate(() => (location.hash = '#/'));
   await p.waitForFunction(() => [...document.querySelectorAll('#view .need')].some((e) => e.textContent.includes('next capture sample')));
@@ -430,6 +434,68 @@ assert.equal(await p.locator('.tray:not([hidden])').count(), 0);
   const states = await p.locator('.ps-sheet .msg-state').allTextContents();
   assert.ok(states.length && states.every((t) => /^✓ Sent · not read yet$|^✓✓ Read by the agent · /.test(t)), states.join(' | '));
   await p.locator('.ps-close').tap();
+}
+
+// working through the agents waiting on you: send, and the next one is already there
+{
+  // a clean slate: nothing else open, then three agents waiting (one asked, two finished a turn)
+  for (const e of (await (await fetch(BASE + '/api/events?needs=1&limit=50')).json()).events) await fetch(`${BASE}/api/events/${e.id}/resolve`, { method: 'POST' });
+  const t0 = Date.now();
+  await j('/api/events', [
+    { project: 'flow-a', harness: 'claude-code', agent: 'claude', session_id: 'fa', kind: 'blocked', needs_you: true, summary: 'Which port should the dev server use?', ts: t0 - 30 * min },
+    { project: 'flow-b', harness: 'claude-code', agent: 'claude', session_id: 'fb', kind: 'done', summary: 'Login form is done', ts: t0 - 20 * min },
+    { project: 'flow-c', harness: 'codex', agent: 'codex', session_id: 'fc', kind: 'done', summary: 'Cache layer is in', ts: t0 - 10 * min },
+  ]);
+  await p.evaluate(() => (location.hash = '#/'));
+  await p.reload();
+  // the feed offers one button to start, and the queue goes questions first
+  const start = p.locator('.startbar');
+  await start.waitFor();
+  assert.match(await start.textContent(), /3 agents are waiting on you/);
+  await start.tap();
+  await p.waitForFunction(() => location.hash === '#/f/flow-a');
+  await p.waitForFunction(() => /dev server/.test(document.querySelector('.turn .tc-what')?.textContent || ''));
+  assert.match(await p.locator('.turn .tc-left').textContent(), /2 more after this/);
+
+  // answer it: the item is handled, and after a short countdown the next project slides in
+  await p.locator('.turn textarea').tap();
+  await p.keyboard.type('Use 5173');
+  await p.keyboard.press('Enter');
+  await p.waitForFunction(() => !document.getElementById('handoff').hidden);
+  assert.match(await p.locator('#handoff .ho-said').textContent(), /Sent to flow-a/);
+  assert.match(await p.locator('#handoff .ho-who').textContent(), /flow-b/);
+  assert.equal(await p.locator('#handoff .ho-timer').count(), 1, 'it counts down');
+  await p.waitForFunction(() => location.hash === '#/f/flow-b', null, { timeout: 4000 });
+  await p.waitForFunction(() => /Login form/.test(document.querySelector('.turn .tc-what')?.textContent || ''));
+  assert.equal(await p.locator('#handoff:not([hidden])').count(), 0, 'the card goes once you are there');
+  const fa = (await (await fetch(BASE + '/api/events?session_id=fa')).json()).events[0];
+  assert.equal(fa.resolved, 1, 'answering a question marks it handled');
+  assert.equal(await p.locator('.turn .tc-dots i.done').count(), 1, 'the dots show one agent back at work');
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'no sideways scroll');
+
+  // Stay keeps you where you are; n takes you on when you are ready
+  await p.locator('.turn textarea').tap();
+  await p.keyboard.type('Add the reset link next');
+  await p.keyboard.press('Enter');
+  await p.waitForFunction(() => /flow-c/.test(document.querySelector('#handoff .ho-who')?.textContent || ''));
+  await p.locator('#handoff .ho-stay').tap();
+  await sleep(2400);
+  assert.equal(await p.evaluate(() => location.hash), '#/f/flow-b', 'Stay cancels the move');
+  await p.evaluate(() => document.activeElement?.blur());
+  await p.keyboard.press('n');
+  await p.waitForFunction(() => location.hash === '#/f/flow-c');
+  await p.waitForFunction(() => /Cache layer/.test(document.querySelector('.turn .tc-what')?.textContent || ''));
+  assert.match(await p.locator('.turn button[type="submit"]').textContent(), /^Send$/, 'the last one just says Send');
+
+  // the last one: an All clear that says how many agents you got moving
+  await p.locator('.turn textarea').tap();
+  await p.keyboard.type('Ship it');
+  await p.keyboard.press('Enter');
+  await p.waitForFunction(() => /All clear/.test(document.querySelector('#handoff .ho-clear')?.textContent || ''));
+  assert.match(await p.locator('#handoff .ho-clear').textContent(), /3 agents back at work/);
+  const prompts = (await (await fetch(BASE + '/api/replies?all=1')).json()).replies.map((r) => `${r.project}:${r.prompt}`);
+  for (const want of ['flow-a:Use 5173', 'flow-b:Add the reset link next', 'flow-c:Ship it']) assert.ok(prompts.includes(want), want);
+  assert.equal(await p.locator('.turn').count(), 0, 'nobody is waiting: no turn card');
 }
 
 assert.deepEqual(errs, []);

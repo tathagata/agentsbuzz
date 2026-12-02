@@ -3,6 +3,7 @@ import { renderMarkdown, renderInline } from '/md.js';
 import { assignMonograms, colorFor } from '/avatar.js';
 import { installShortcuts } from '/keys.js';
 import { suggestions, QUICK_REPLIES } from '/suggest.js';
+import { turnQueue } from '/turns.js';
 
 const $ = (id) => document.getElementById(id);
 const IMPORTANT = new Set(['milestone', 'done', 'pr', 'blocked', 'error']);
@@ -255,13 +256,16 @@ const feedHref = (name) => (name ? `#/f/${encodeURIComponent(name)}` : '#/');
 
 async function onRoute() {
   state.navDepth += 1;
+  if (state.handoff && !state.arrive) hideHandoff(); // you went somewhere yourself: no carrying you off
   state.route = parseRoute();
   state.feedProject = state.route.page === 'feed' ? state.route.name : '';
   state.dockOpen = state.keepDockOpen; // picking a project in the buzzer keeps its text window up
   state.keepDockOpen = false;
-  const target = state.route.page === 'project' ? 0 : state.pos.get(location.hash || '#/') || 0;
+  const arriving = state.arrive && state.arrive === state.feedProject;
+  const target = state.route.page === 'project' || arriving ? 0 : state.pos.get(location.hash || '#/') || 0;
   render();
   window.scrollTo(0, target);
+  if (arriving) arrived();
   const { page, name } = state.route;
   try {
     if (page === 'home') {
@@ -685,7 +689,7 @@ function notesSection(name) {
           const row = await api(`/api/projects/${encodeURIComponent(name)}/reply`, { method: 'POST', body: JSON.stringify({ prompt }) });
           state.drafts.delete(`note:${name}`);
           state.replies.set(row.id, row);
-          render();
+          handoff(name, `Sent to ${name}`);
         },
       },
       ta,
@@ -699,10 +703,13 @@ function notesSection(name) {
 // ----- feed -----
 function renderFeed() {
   const list = threads(state.feedProject);
+  const queue = turns();
+  const turn = state.feedProject ? queue.find((t) => t.project === state.feedProject) : null;
   return [
     state.feedProject ? scopeHeader(state.feedProject) : null,
-    state.feedProject ? leftOffCard(state.feedProject) : null,
-    needsLane(state.feedProject),
+    turn ? turnCard(turn, queue) : state.feedProject ? leftOffCard(state.feedProject) : null,
+    state.feedProject ? null : startBar(queue),
+    needsLane(state.feedProject, turn?.event.id),
     list.length
       ? postList(state.feedProject, list)
       : h('p', { class: 'empty', text: cursor(state.feedProject).loaded ? (state.feedProject || state.quiet ? 'Nothing here with these filters.' : 'No activity yet. Commits and agent sessions in your projects show up here on their own.') : 'Loading' }),
@@ -751,8 +758,7 @@ async function sendNext(name, n) {
   const row = await api(path, { method: 'POST', body: JSON.stringify({ prompt: n.reply }) });
   state.replies.set(row.id, row);
   state.leftoff.delete(name);
-  toast(`Sent to ${name}`);
-  render();
+  handoff(name, `Sent to ${name}`);
 }
 
 // The buttons for the next action: one-tap answers for a question, else one button.
@@ -879,6 +885,7 @@ function renderDock() {
   const quiet = all.filter((p) => !isActive(p)).sort((a, b) => rank(b) - rank(a));
 
   const target = dockTargetFor(scope, by);
+  const queueLen = turns().filter((t) => t.project !== state.feedProject).length;
   const go = (hash, { stay = false } = {}) => {
     state.dockOpen = stay;
     if (location.hash === hash || (hash === '#/' && (location.hash === '' || location.hash === '#/feed'))) renderDock();
@@ -917,7 +924,13 @@ function renderDock() {
   tray.replaceChildren(
     ...[
     // nearest the thumb: everything, and the plans overview
-    h('div', { class: 'dk-row' }, pill('All', '#/', { current: !scope && state.route.page === 'feed', n: totalNeeds, u: totalUnread, cls: 'all' }), pill('Plans', '#/projects', { current: state.route.page === 'home', cls: 'plans' })),
+    h(
+      'div',
+      { class: 'dk-row' },
+      pill('All', '#/', { current: !scope && state.route.page === 'feed', n: totalNeeds, u: totalUnread, cls: 'all' }),
+      pill('Plans', '#/projects', { current: state.route.page === 'home', cls: 'plans' }),
+      queueLen ? h('button', { class: 'dk-pill nextturn', type: 'button', role: 'menuitem', 'aria-label': `Next agent waiting on you (${queueLen})`, onclick: () => { state.dockOpen = false; nextTurn(); } }, h('span', { class: 'lbl', text: 'Next' }), h('span', { class: 'n', text: String(queueLen) })) : null
+    ),
     ...active.map((p) => pill(p.name, feedHref(p.name), { c: color(p.name), n: by[p.name], u: unreadBy[p.name], current: p.name === scope, live: p.last_ts && now - p.last_ts < LIVE_MS, name: p.name })),
     quiet.length
       ? h('button', {
@@ -983,8 +996,7 @@ function dockCompose(project) {
     state.leftoff.delete(project);
     state.dockTarget = '';
     state.dockOpen = false;
-    toast(`Sent to ${project}`);
-    render();
+    handoff(project, `Sent to ${project}`);
   };
   ta.addEventListener('input', () => {
     fit();
@@ -1033,9 +1045,9 @@ function toggleDock(open = !state.dockOpen) {
 }
 
 // ----- shared pieces -----
-function needsLane(project) {
+function needsLane(project, except) {
   const open = [...state.events.values()]
-    .filter((e) => e.needs_you && !e.resolved && (!project || e.project === project))
+    .filter((e) => e.needs_you && !e.resolved && (!project || e.project === project) && e.id !== except)
     .sort((a, b) => b.id - a.id);
   if (!open.length) return null;
   return h(
@@ -1045,7 +1057,7 @@ function needsLane(project) {
     ...open.map((e) =>
       h(
         'div',
-        { class: 'need' },
+        { class: 'need', 'data-id': String(e.id) },
         h(
           'div',
           { class: 'txt' },
@@ -1250,9 +1262,8 @@ function composer(head, key) {
         state.composing.delete(key);
         state.leftoff.delete(head.project);
         state.sheet = null;
-        toast(`Sent to ${head.project}`);
-        if (ev.submitter?.value === 'handled') await resolve(head.id, { advance: true });
-        else render();
+        if (ev.submitter?.value === 'handled') await resolve(head.id, { advance: true, said: `Sent to ${head.project}` });
+        else handoff(head.project, `Sent to ${head.project}`);
       },
     },
     ta,
@@ -1357,8 +1368,8 @@ function answer(e, reply) {
       const path = e.session_id ? `/api/events/${e.id}/reply` : `/api/projects/${encodeURIComponent(e.project)}/reply`;
       const row = await api(path, { method: 'POST', body: JSON.stringify({ prompt: reply }) });
       state.replies.set(row.id, row);
-      if (e.needs_you && !e.resolved) await resolve(e.id, { advance: true });
-      else render();
+      if (e.needs_you && !e.resolved) await resolve(e.id, { advance: true, said: `Sent “${reply}” to ${e.project}` });
+      else handoff(e.project, `Sent “${reply}” to ${e.project}`);
     } catch (err) {
       toast(`Not sent: ${err.message}`);
       render();
@@ -1400,25 +1411,262 @@ function toast(text, { undo, ms = 3000 } = {}) {
   toastTimer = setTimeout(() => (el.hidden = true), ms);
 }
 
-// After you deal with one agent, bring the next one that is waiting into view.
-function moveToNextNeed() {
-  const rows = [...document.querySelectorAll('#view .need')];
-  if (!rows.length) return toast('All clear: no agent is waiting on you');
-  const next = rows[0];
-  const r = next.getBoundingClientRect();
-  if (r.top < 60 || r.bottom > innerHeight - 80) next.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  next.classList.add('next');
-  setTimeout(() => next.classList.remove('next'), 1600);
-  toast(rows.length === 1 ? '1 more agent needs you' : `${rows.length} more agents need you`);
+// ---------- your turn: from one agent to the next ----------
+// You tell one agent what to do, and the next one waiting on you is already in view: a card rises
+// with who is next and what they said. Working inside a project, it carries you over by itself after
+// a moment (Stay keeps you where you are). The next project opens on a turn card with the agent's
+// question or closing words and a box to answer in, so it goes read, type, Enter, next. When nobody
+// is left, a short "All clear" says how many agents you got moving.
+const later = new Set(); // event ids put off with Later, for this visit: they go to the end
+const run = { n: 0, start: 0, last: 0 }; // agents you got moving in this sitting
+const HANDOFF_MS = 1800;
+let handoffTimer = 0;
+
+function turns() {
+  const base = { events: [...state.events.values()], replies: [...state.replies.values()], projects: state.projects };
+  const now = turnQueue({ ...base, later });
+  if (!later.size) return now;
+  const putOff = turnQueue(base).filter((t) => later.has(t.event.id) && !now.some((x) => x.project === t.project));
+  return [...now, ...putOff];
 }
 
-async function resolve(id, { advance = false } = {}) {
+// On the whole feed: who is waiting, and one button to start working through them.
+function startBar(queue) {
+  if (!queue.length) return null;
+  const first = queue[0];
+  return h(
+    'button',
+    { class: 'startbar', type: 'button', onclick: () => goTurn(first.project) },
+    h('span', { class: 'sb-faces' }, ...queue.slice(0, 4).map((t) => avatar(t.project))),
+    h('span', { class: 'sb-text', text: queue.length === 1 ? `${first.project} is waiting on you` : `${queue.length} agents are waiting on you` }),
+    h('span', { class: 'sb-go' }, h('span', { text: 'Start' }), icon('right'))
+  );
+}
+
+// Where you are in the round: the ones you got moving, this one, the ones still waiting.
+function turnDots(queue) {
+  const done = Math.min(run.n, 6);
+  const left = Math.min(Math.max(queue.length - 1, 0), 6);
+  return h(
+    'span',
+    { class: 'tc-dots', 'aria-hidden': 'true' },
+    ...Array.from({ length: done }, () => h('i', { class: 'done' })),
+    h('i', { class: 'now' }),
+    ...Array.from({ length: left }, () => h('i'))
+  );
+}
+
+function turnCard(t, queue) {
+  const e = t.event;
+  const key = `turn:${t.project}`;
+  const who = e.agent || e.harness;
+  const after = queue.filter((x) => x.project !== t.project).length;
+  const ta = draftField('textarea', key, {
+    rows: '2',
+    placeholder: t.ask ? `Answer ${who}…` : `What next for ${t.project}?`,
+    'aria-label': t.ask ? `Answer ${t.project}: ${e.summary}` : `What should ${t.project} do next`,
+  });
+  const send = () => {
+    const prompt = ta.value.trim();
+    if (prompt) sendTurn(t, prompt);
+  };
+  ta.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && !ev.shiftKey && !ev.metaKey && !ev.ctrlKey && !ev.isComposing) {
+      ev.preventDefault();
+      send();
+    }
+  });
+  const threadKey = e.session_id ? `${e.project}:${e.session_id}` : `solo:${e.id}`;
+  const full = e.body && postIndex.get(threadKey)?.head.id === e.id;
+  return h(
+    'section',
+    { class: `turn${t.ask ? ' ask' : ''}`, style: `--c:${color(t.project)}`, 'aria-label': 'Your turn' },
+    h(
+      'div',
+      { class: 'tc-head' },
+      h('span', { class: 'tc-label', text: t.ask ? 'Your turn · it asked' : 'Your turn · it finished' }),
+      turnDots(queue),
+      h('span', { class: 'tc-left', text: after ? `${after} more after this` : 'Last one' })
+    ),
+    h('div', { class: 'tc-who', text: `${who} · ${agoText(e.ts)}` }),
+    h('div', { class: 'tc-what' }, renderInline(e.summary)),
+    full ? h('button', { class: 'tc-more', type: 'button', text: 'Read its full message', onclick: () => openSheet('body', threadKey) }) : null,
+    t.ask ? answerChips(e) : null,
+    h(
+      'form',
+      {
+        class: 'composer tc-compose',
+        onsubmit: (ev) => {
+          ev.preventDefault();
+          send();
+        },
+      },
+      ta,
+      quickChips(ta, key),
+      h('span', { class: 'spacer' }),
+      after ? h('button', { type: 'button', class: 'secondary tc-later', title: 'Come back to this one after the others', text: 'Later', onclick: () => putOff(t) }) : null,
+      t.ask ? h('button', { type: 'button', class: 'secondary', title: 'Nothing to say: mark it handled', text: '✓ Handled', onclick: () => resolve(e.id, { advance: true }) }) : null,
+      h('button', { type: 'submit', text: after ? 'Send, next' : 'Send' })
+    )
+  );
+}
+
+async function sendTurn(t, prompt) {
+  const e = t.event;
+  try {
+    const path = e.session_id ? `/api/events/${e.id}/reply` : `/api/projects/${encodeURIComponent(t.project)}/reply`;
+    const row = await api(path, { method: 'POST', body: JSON.stringify({ prompt }) });
+    state.replies.set(row.id, row);
+    state.drafts.delete(`turn:${t.project}`);
+    state.leftoff.delete(t.project);
+    if (t.ask) {
+      const r = await api(`/api/events/${e.id}/resolve`, { method: 'POST' });
+      state.events.set(r.id, r);
+    }
+    handoff(t.project, `Sent to ${t.project}`);
+  } catch (err) {
+    toast(`Not sent: ${err.message}`);
+  }
+}
+
+function putOff(t) {
+  later.add(t.event.id);
+  handoff(t.project, `${t.project} later`, { count: false });
+}
+
+// Called after you have dealt with an agent in `from`: show who is next, or that nobody is.
+function handoff(from, said, { count = true } = {}) {
+  const now = Date.now();
+  if (count) {
+    if (!run.n || now - run.last > 20 * 60000) Object.assign(run, { n: 0, start: now });
+    run.n += 1;
+    run.last = now;
+  }
+  scheduleRefresh();
+  render();
+  const queue = turns();
+  const next = queue.find((t) => t.project !== from);
+  if (!next) return allClear(said, queue.length > 0);
+  // inside the project you just finished with, carry on by itself; elsewhere, only offer it
+  const here = state.route.page !== 'home' && state.route.name === from;
+  if (!here && next.ask) highlightNeed(next.event.id);
+  showHandoff(next, said, { auto: here });
+}
+
+function showHandoff(next, said, { auto }) {
+  const el = $('handoff');
+  const e = next.event;
+  $('toast').hidden = true;
+  clearTimeout(handoffTimer);
+  el.className = `handoff${auto ? ' auto' : ''}`;
+  el.style.setProperty('--c', color(next.project));
+  el.style.setProperty('--ho-ms', `${HANDOFF_MS}ms`);
+  el.replaceChildren(
+    ...[
+      h('div', { class: 'ho-said' }, icon('yes'), h('span', { text: said })),
+      h(
+        'div',
+        { class: 'ho-row' },
+        h(
+          'button',
+          { class: 'ho-next', type: 'button', onclick: () => goTurn(next.project) },
+          avatar(next.project),
+          h(
+            'span',
+            { class: 'ho-body' },
+            h('span', { class: 'ho-who' }, h('b', { text: next.project }), ` · ${next.ask ? 'asked' : 'finished'} ${agoText(e.ts)}`),
+            h('span', { class: 'ho-what' }, renderInline(e.summary))
+          ),
+          h('span', { class: 'ho-go' }, h('span', { text: 'Next' }), icon('right'))
+        ),
+        auto
+          ? h('button', { class: 'ho-stay', type: 'button', text: 'Stay', onclick: hideHandoff })
+          : h('button', { class: 'ho-close', type: 'button', 'aria-label': 'Close', title: 'Close', onclick: hideHandoff }, icon('no'))
+      ),
+      auto ? h('div', { class: 'ho-timer', 'aria-hidden': 'true' }) : null,
+    ].filter(Boolean)
+  );
+  el.hidden = false;
+  state.handoff = { next, auto };
+  handoffTimer = auto ? setTimeout(() => goTurn(next.project), HANDOFF_MS) : setTimeout(hideHandoff, 7000);
+}
+
+// Pointing at the card, or starting to type somewhere, means "not yet": it stops counting down.
+function holdHandoff() {
+  if (!state.handoff?.auto) return;
+  clearTimeout(handoffTimer);
+  state.handoff.auto = false;
+  $('handoff').classList.replace('auto', 'held');
+}
+
+function hideHandoff() {
+  clearTimeout(handoffTimer);
+  $('handoff').hidden = true;
+  state.handoff = null;
+}
+
+function allClear(said, onlyThisOne) {
+  const el = $('handoff');
+  $('toast').hidden = true;
+  clearTimeout(handoffTimer);
+  const secs = Math.round((Date.now() - run.start) / 1000);
+  const took = secs < 60 ? 'under a minute' : `${Math.round(secs / 60)} min`;
+  const line = onlyThisOne ? 'Nobody else is waiting on you' : run.n > 1 ? `All clear. ${run.n} agents back at work in ${took}` : 'All clear. Nobody is waiting on you';
+  el.className = 'handoff clear';
+  el.style.removeProperty('--c');
+  el.replaceChildren(h('div', { class: 'ho-said' }, icon('yes'), h('span', { text: said })), h('div', { class: 'ho-clear' }, icon('yes'), h('span', { text: line })));
+  el.hidden = false;
+  state.handoff = null;
+  handoffTimer = setTimeout(hideHandoff, 4500);
+  if (!onlyThisOne) run.n = 0;
+}
+
+function goTurn(project) {
+  hideHandoff();
+  state.arrive = project;
+  const hash = feedHref(project);
+  if (location.hash === hash) {
+    render();
+    scrollTo(0, 0);
+    arrived();
+  } else location.hash = hash;
+}
+
+// The next project slides in, and on a keyboard the answer box is ready to type in.
+function arrived() {
+  state.arrive = '';
+  const view = $('view');
+  view.classList.remove('arrive');
+  void view.offsetWidth; // restart the animation
+  view.classList.add('arrive');
+  setTimeout(() => view.classList.remove('arrive'), 700);
+  navigator.vibrate?.(8);
+  if (matchMedia('(pointer: fine)').matches) view.querySelector('.turn textarea')?.focus({ preventScroll: true });
+}
+
+function nextTurn() {
+  if (state.handoff?.next) return goTurn(state.handoff.next.project);
+  const next = turns().find((t) => t.project !== state.feedProject);
+  if (next) goTurn(next.project);
+  else toast('Nobody else is waiting on you');
+}
+
+function highlightNeed(id) {
+  const row = document.querySelector(`#view .need[data-id="${id}"]`);
+  if (!row) return;
+  const r = row.getBoundingClientRect();
+  if (r.top < 60 || r.bottom > innerHeight - 180) row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  row.classList.add('next');
+  setTimeout(() => row.classList.remove('next'), 1600);
+}
+
+async function resolve(id, { advance = false, said = 'Handled' } = {}) {
   const row = await api(`/api/events/${id}/resolve`, { method: 'POST' });
   state.events.set(row.id, row);
   state.leftoff.delete(row.project); // its next action may have been this one
+  if (advance) return handoff(row.project, said);
   scheduleRefresh();
   render();
-  if (advance) moveToNextNeed();
 }
 
 // ---------- project dialog ----------
@@ -1511,6 +1759,9 @@ new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && m
 
 history.scrollRestoration = 'manual';
 $('dockBtn').addEventListener('click', () => toggleDock());
+$('handoff').addEventListener('pointerenter', holdHandoff);
+$('handoff').addEventListener('focusin', holdHandoff);
+addEventListener('focusin', (ev) => /^(INPUT|TEXTAREA)$/.test(ev.target.tagName) && !ev.target.closest('#handoff') && holdHandoff());
 $('scrim').addEventListener('click', () => toggleDock(false));
 addEventListener('scroll', onScroll, { passive: true });
 $('newpill').addEventListener('click', () => {
@@ -1553,6 +1804,9 @@ keys = installShortcuts({
     if (id) resolve(id, { advance: true });
   },
   toggleQuiet: () => !$('quiet').hidden && $('quiet').click(),
+  nextTurn,
+  handoffOpen: () => Boolean(state.handoff),
+  closeHandoff: hideHandoff,
   toggleDock,
   dockOpen: () => state.dockOpen,
   back: () => !$('back').hidden && $('back').click(),
