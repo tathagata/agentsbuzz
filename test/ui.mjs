@@ -448,6 +448,30 @@ assert.equal(await p.locator('.tray:not([hidden])').count(), 0);
   await p.keyboard.press('Escape');
 }
 
+// worktrees: a project with agents in several worktrees shows one indicator per branch; a tap narrows the feed
+{
+  const t0 = Date.now();
+  await j('/api/events', [
+    { project: 'trailmap', harness: 'claude-code', agent: 'claude', session_id: 'wt1', worktree: 'wt-done', kind: 'done', summary: 'Worktree one finished', ts: t0 - 30 * 60000 },
+    { project: 'trailmap', harness: 'claude-code', agent: 'claude', session_id: 'wt2', worktree: 'wt-waiting', kind: 'blocked', needs_you: true, summary: 'Worktree two asks something', ts: t0 - 60000 },
+  ]);
+  await p.evaluate(() => (location.hash = '#/f/trailmap'));
+  await p.reload(); // the worktree list comes with the projects
+  await p.waitForSelector('.scope .wt-row');
+  const chips = await p.locator('.scope .wt-chip:not(.more)').evaluateAll((els) => els.map((e) => [e.querySelector('.wt-name').textContent, e.querySelector('.wt-dot').className]));
+  assert.deepEqual(chips[0], ['wt-waiting', 'wt-dot s-needs'], 'the worktree waiting on you comes first, in amber');
+  assert.ok(chips.some(([n, c]) => n === 'wt-done' && c === 'wt-dot s-done'));
+  await p.locator('.wt-chip', { hasText: 'wt-done' }).tap();
+  const texts = await p.locator('#view .post .text').allTextContents();
+  assert.deepEqual(texts, ['DoneWorktree one finished'], 'tapping a worktree shows only its posts');
+  await p.locator('.wt-chip', { hasText: 'wt-done' }).tap();
+  assert.ok((await p.locator('#view .post').count()) > 1, 'tapping it again shows every worktree');
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'the row never scrolls sideways');
+  await p.tap('#dockBtn');
+  assert.ok(await p.locator('#tray .dk-pill[data-name="trailmap"] .wt-dots .wt-dot').count() >= 2, 'the buzzer tray shows the same indicators');
+  await p.keyboard.press('Escape');
+}
+
 assert.deepEqual(errs, []);
 assert.deepEqual(cspViolations, [], 'the app must work under its Content-Security-Policy');
 console.log('PASS');

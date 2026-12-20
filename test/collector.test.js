@@ -239,6 +239,19 @@ test('a project you stopped following gets no new posts', async () => {
   assert.ok(!(await get('/api/projects')).projects.some((x) => x.name === 'hidden'));
 });
 
+test('an agent post records the worktree (branch) it was made in, and the project lists its worktrees', async () => {
+  const dir = path.join(claude, 'projects', '-x-alpha-wt');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'wa.jsonl'), assistant(globalThis.alphaDir, 'wt-a', 'Feature A is done.', 'end_turn', { gitBranch: 'feat-a' }));
+  fs.writeFileSync(path.join(dir, 'wb.jsonl'), assistant(globalThis.alphaDir, 'wt-b', 'Feature B is done.', 'end_turn', { gitBranch: 'feat-b' }));
+  const a = await waitFor(async () => (await events('&project=alpha')).find((e) => e.summary.includes('Feature A is done')), 'feat-a turn');
+  assert.equal(a.worktree, 'feat-a');
+  const p = await waitFor(async () => (await get('/api/projects')).projects.find((x) => x.name === 'alpha' && x.worktrees.length >= 2), 'alpha worktrees');
+  assert.deepEqual(p.worktrees.map((w) => w.name).sort(), ['feat-a', 'feat-b', 'main'], 'its earlier sessions on main count as a worktree too');
+  const onlyB = await events('&project=alpha&worktree=feat-b');
+  assert.ok(onlyB.length && onlyB.every((e) => e.worktree === 'feat-b'), 'the feed can be narrowed to one worktree');
+});
+
 test('a session line bigger than the read chunk does not stall the collector', async () => {
   const dir = path.join(claude, 'projects', '-x-alpha');
   fs.mkdirSync(dir, { recursive: true });
