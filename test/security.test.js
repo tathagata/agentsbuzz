@@ -88,6 +88,18 @@ test('the web app sets no inline style attributes, so the CSP needs no unsafe-in
   assert.doesNotMatch(html, /<style|\sstyle=|\son[a-z]+=/i, 'no inline styles or handlers');
 });
 
+test('a worktree name from a session file is kept to a plain branch label', async () => {
+  const r = await fetch(`http://127.0.0.1:${port}/api/events`, {
+    method: 'POST',
+    headers: { ...bearer, 'content-type': 'application/json' },
+    body: JSON.stringify({ project: 'alpha', summary: 'x', worktree: '<img src=x onerror=alert(1)>feat/one\n' }),
+  });
+  const { ids } = await r.json();
+  const ev = (await (await fetch(`http://127.0.0.1:${port}/api/events?project=alpha`, { headers: bearer })).json()).events.find((e) => e.id === ids[0]);
+  assert.equal(ev.worktree, 'imgsrcxonerroralert1feat/one');
+  assert.ok(!/[<>"'\s()=]/.test(ev.worktree));
+});
+
 test("a project's summary (what its agents last said) is not readable without the token", async () => {
   assert.equal((await raw(port, '/api/projects/alpha/summary')).status, 401);
   assert.equal((await raw(port, '/api/projects/alpha/summary', { authorization: 'Bearer wrong' })).status, 401);

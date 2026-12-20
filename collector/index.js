@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { post, putProject, getProjects } from '../lib/client.js';
-import { scanProjects, describeRepo, agentRepos, repoRoot } from '../lib/discover.js';
+import { scanProjects, describeRepo, agentRepos, repoRoot, worktreeBranch } from '../lib/discover.js';
 import { loadState, saveState } from './state.js';
 import { pollGit } from './git.js';
 import { Turns, listFiles, readNewLines, parseClaude, parseCodex, mapProject, sessionRepo } from './transcripts.js';
@@ -87,8 +87,8 @@ function projectForCwd(cwd) {
 }
 
 const turns = {
-  claude: new Turns({ harness: 'claude-code', agent: 'claude', hostProjects: cfg.hostProjects, quietMs: cfg.quietMs, outbox, resolve: projectForCwd }),
-  codex: new Turns({ harness: 'codex', agent: 'codex', hostProjects: cfg.hostProjects, quietMs: cfg.quietMs, outbox, resolve: projectForCwd }),
+  claude: new Turns({ harness: 'claude-code', agent: 'claude', hostProjects: cfg.hostProjects, quietMs: cfg.quietMs, outbox, resolve: projectForCwd, branchOf: worktreeBranch }),
+  codex: new Turns({ harness: 'codex', agent: 'codex', hostProjects: cfg.hostProjects, quietMs: cfg.quietMs, outbox, resolve: projectForCwd, branchOf: worktreeBranch }),
 };
 
 function releaseBackfill() {

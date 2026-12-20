@@ -43,6 +43,7 @@ const state = {
   leftoff: new Map(), // project -> { data, at }: where you left off, from /api/projects/:name/summary
   keepDockOpen: false, // set while a project picked in the buzzer opens, so the tray stays up
   sheet: null, // { kind, key }: a post's details open in the bottom sheet
+  worktree: '', // narrow a project's feed to one worktree (branch); cleared when you change page
   drafts: new Map(),
   cursors: new Map(), // scope -> { oldest, done, loaded }
   loading: false,
@@ -263,6 +264,7 @@ async function onRoute() {
   state.navDepth += 1;
   state.route = parseRoute();
   state.feedProject = state.route.page === 'feed' ? state.route.name : '';
+  state.worktree = '';
   state.dockOpen = state.keepDockOpen; // picking a project in the buzzer keeps its text window up
   state.keepDockOpen = false;
   const target = state.route.page === 'project' ? 0 : state.pos.get(location.hash || '#/') || 0;
@@ -291,7 +293,8 @@ async function onRoute() {
 // ---------- grouping ----------
 const byNewest = (a, b) => b.ts - a.ts || b.id - a.id;
 function threads(project) {
-  const evs = [...state.events.values()].filter((e) => !project || e.project === project).sort(byNewest);
+  const wt = project ? state.worktree : '';
+  const evs = [...state.events.values()].filter((e) => (!project || e.project === project) && (!wt || e.worktree === wt)).sort(byNewest);
   const groups = new Map();
   for (const e of evs) {
     const key = e.session_id ? `${e.project}:${e.session_id}` : `solo:${e.id}`;
@@ -613,6 +616,7 @@ function renderProject(name) {
       { class: 'hero-body' },
       h('div', { class: 'hero-line' }, h('span', { class: `pill ${p.status}`, text: STATUS_LABEL[p.status] }), quiet ? h('span', { class: 'pquiet', text: `Quiet for ${quiet} days` }) : null),
       p.description ? h('p', { class: 'desc', text: p.description }) : h('p', { class: 'desc muted', text: 'No description yet. Tap Edit to add one.' }),
+      worktreeRow(name),
       nowLine(p) ? h('p', { class: 'pnow', text: nowLine(p) }) : null
     )
   );
@@ -730,8 +734,59 @@ function scopeHeader(name) {
       p ? h('div', { class: 'scope-sub', text: [STATUS_LABEL[p.status], nowLine(p)].filter(Boolean).join(' · ') }) : null,
       c.total ? h('div', { class: 'pprog' }, progressBar(p.plan), h('span', { text: `${c.done} of ${c.total}` })) : null
     ),
-    h('a', { class: 'scope-plan', href: projectHref(name), text: 'Project' })
+    h('a', { class: 'scope-plan', href: projectHref(name), text: 'Project' }),
+    worktreeRow(name)
   );
+}
+
+// ----- worktrees: one indicator per branch an agent is working in -----
+// amber: waiting on you · red: error or blocked · green (pulsing): working now · blue: finished · grey: quiet
+const WT_LABEL = { needs: 'waiting on you', error: 'error', working: 'working now', done: 'finished', idle: 'quiet' };
+const WT_MAX = 4;
+function worktreeRow(name) {
+  const list = state.projects.get(name)?.worktrees || [];
+  if (list.length < 2) return null; // one worktree is just the project
+  const all = state.expanded.has(`wt:${name}`);
+  const shown = all ? list : list.slice(0, WT_MAX);
+  const chips = shown.map((w) =>
+    h(
+      'button',
+      {
+        class: `wt-chip${state.worktree === w.name ? ' on' : ''}`,
+        type: 'button',
+        'aria-pressed': String(state.worktree === w.name),
+        title: `${w.name}: ${WT_LABEL[w.status]}, ${agoText(w.last_ts)}`,
+        'aria-label': `${w.name}: ${WT_LABEL[w.status]}. ${state.worktree === w.name ? 'Show every worktree' : 'Show only this worktree'}`,
+        onclick: () => {
+          state.worktree = state.worktree === w.name ? '' : w.name;
+          render();
+        },
+      },
+      h('span', { class: `wt-dot s-${w.status}` }),
+      h('span', { class: 'wt-name', text: w.name })
+    )
+  );
+  if (list.length > WT_MAX) {
+    chips.push(
+      h('button', {
+        class: 'wt-chip more',
+        type: 'button',
+        text: all ? 'Less' : `+${list.length - WT_MAX}`,
+        'aria-label': all ? 'Show fewer worktrees' : `${list.length - WT_MAX} more worktrees`,
+        onclick: () => {
+          all ? state.expanded.delete(`wt:${name}`) : state.expanded.add(`wt:${name}`);
+          render();
+        },
+      })
+    );
+  }
+  return h('div', { class: `wt-row${all ? ' all' : ''}`, role: 'group', 'aria-label': 'Worktrees' }, ...chips);
+}
+// the same indicators, tiny, on a project in the buzzer's tray
+function worktreeDots(name) {
+  const list = state.projects.get(name)?.worktrees || [];
+  if (list.length < 2) return null;
+  return h('span', { class: 'wt-dots', 'aria-label': list.map((w) => `${w.name} ${WT_LABEL[w.status]}`).join(', ') }, ...list.slice(0, WT_MAX).map((w) => h('span', { class: `wt-dot s-${w.status}` })));
 }
 
 // ----- where you left off -----
@@ -915,6 +970,7 @@ function renderDock() {
       },
       c ? h('span', { class: `dot${live ? ' live' : ''}` }) : null,
       h('span', { class: 'lbl', text: label }),
+      name ? worktreeDots(name) : null,
       u ? h('span', { class: 'u', title: `${u} unread`, text: String(u) }) : null,
       n ? h('span', { class: 'n', title: `${n} need you`, text: String(n) }) : null
     );

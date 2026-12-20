@@ -117,6 +117,7 @@ export function readNewLines(file, st) {
 
 export function parseClaude(obj, st) {
   if (obj.cwd) st.cwd = obj.cwd;
+  if (typeof obj.gitBranch === 'string' && obj.gitBranch) st.branch = obj.gitBranch;
   if (obj.sessionId) st.session = obj.sessionId;
   if (obj.type !== 'assistant' || obj.isSidechain) return [];
   const c = obj.message?.content;
@@ -131,6 +132,7 @@ export function parseCodex(obj, st) {
   const p = obj.payload && typeof obj.payload === 'object' ? obj.payload : {};
   if (p.cwd) st.cwd = p.cwd;
   if (obj.cwd) st.cwd = obj.cwd;
+  if (typeof p.git?.branch === 'string' && p.git.branch) st.branch = p.git.branch;
   if (obj.type === 'session_meta' && p.id) st.session = p.id;
   const ts = Date.parse(obj.timestamp) || 0;
   if (obj.type === 'response_item' && p.type === 'message' && p.role === 'assistant') {
@@ -150,8 +152,10 @@ export function parseCodex(obj, st) {
 // ---- turns: remember the latest agent text per session and post it once the turn is over ----
 export class Turns {
   // resolve(cwd) names the project a session belongs to; without one, the folder layout decides
-  constructor({ harness, agent, hostProjects, quietMs, outbox, resolve }) {
+  // branchOf(cwd): the branch checked out there, when the session file does not say
+  constructor({ harness, agent, hostProjects, quietMs, outbox, resolve, branchOf }) {
     Object.assign(this, { harness, agent, hostProjects, quietMs, outbox });
+    this.branchOf = branchOf || (() => '');
     this.resolve = resolve || ((cwd) => mapProject(cwd, hostProjects));
     this.sessions = new Map();
   }
@@ -166,6 +170,7 @@ export class Turns {
       this.sessions.set(sessionId, s);
     }
     s.project = project;
+    s.worktree = st.branch || (st.cwd ? this.branchOf(st.cwd) : '') || s.worktree || '';
     if (announce && !st.announced) {
       st.announced = true;
       this.emit(s, 'started', `Session started in ${project}`, '', item.ts);
@@ -201,6 +206,7 @@ export class Turns {
       harness: this.harness,
       agent: this.agent,
       session_id: s.sessionId,
+      worktree: s.worktree || '',
       kind,
       summary,
       body,
