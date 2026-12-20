@@ -745,3 +745,21 @@ dialog.khelp { padding: 18px calc(var(--pad) + 4px); max-height: 85vh; overflow-
 .ps-right { margin-left: auto; min-width: 0; color: var(--muted); font-size: 0.85rem; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ps-sheet .msgs, .ps-sheet .thread, .ps-sheet .body, .ps-sheet .composer { margin-top: 6px; }
 @media (prefers-reduced-motion: reduce) { .ps-sheet, .ps-dim { animation: none; } }
+
+/* ---------- worktrees: one indicator per branch ---------- */
+/* its own full-width line; wraps onto a second line rather than squeezing names or scrolling sideways */
+.wt-row { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; min-width: 0; }
+.scope .wt-row { grid-column: 1 / -1; margin-top: 0; }
+.wt-chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; padding: 3px 0; background: none; border: 0; color: var(--muted); font: inherit; font-size: 0.85rem; }
+.wt-chip.on { color: var(--text); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.wt-chip.more { color: var(--muted); font-weight: 600; }
+.wt-name { min-width: 0; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wt-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); opacity: 0.55; }
+.wt-dot.s-needs { background: var(--alert); opacity: 1; }
+.wt-dot.s-error { background: var(--err); opacity: 1; }
+.wt-dot.s-working { background: var(--ok); opacity: 1; animation: wtpulse 1.6s ease-in-out infinite; }
+.wt-dot.s-done { background: var(--pr); opacity: 1; }
+@keyframes wtpulse { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 30%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .wt-dot.s-working { animation: none; } }
+.wt-dots { display: inline-flex; align-items: center; gap: 3px; flex: none; }
+.wt-dots .wt-dot { width: 7px; height: 7px; }

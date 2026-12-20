@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { leftOff, WINDOW_DAYS } from '../lib/leftoff.js';
+import { worktreeStatus, QUIET_MS } from '../lib/worktrees.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'web');
@@ -67,6 +68,12 @@ db.exec(`
     delivered INTEGER NOT NULL DEFAULT 0
   );
 `);
+// which worktree (branch) an agent was in when it posted: '' for git commits and older events
+try {
+  db.exec("ALTER TABLE events ADD COLUMN worktree TEXT NOT NULL DEFAULT ''");
+} catch {
+  /* already there */
+}
 for (const col of ['delivered_ts INTEGER NOT NULL DEFAULT 0', "delivered_via TEXT NOT NULL DEFAULT ''"]) {
   try {
     db.exec(`ALTER TABLE replies ADD COLUMN ${col}`);
@@ -77,8 +84,8 @@ for (const col of ['delivered_ts INTEGER NOT NULL DEFAULT 0', "delivered_via TEX
 const STALE_SESSION_MS = 30 * 60 * 1000; // a session quiet this long counts as gone; its messages go to the next agent on the project
 
 const insertEvent = db.prepare(`
-  INSERT INTO events (ts, project, harness, agent, session_id, kind, summary, body, url, needs_you)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *
+  INSERT INTO events (ts, project, harness, agent, session_id, kind, summary, body, url, needs_you, worktree)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *
 `);
 
 const clip = (v, n) => String(v ?? '').slice(0, n);
@@ -135,6 +142,8 @@ function normalize(input) {
     clip(input.body, 8000),
     clip(input.url, 500),
     needs,
+    // a branch name: printable characters only, so it can only ever be shown as a label
+    clip(input.worktree, 100).replace(/[^\w./@+-]/g, ''),
   ];
 }
 
@@ -304,6 +313,10 @@ const server = http.createServer(async (req, res) => {
       const q = url.searchParams;
       const where = [];
       const args = [];
+      if (q.get('worktree')) {
+        where.push('worktree = ?');
+        args.push(q.get('worktree'));
+      }
       if (q.get('project')) {
         where.push('project = ?');
         args.push(q.get('project'));
@@ -360,7 +373,13 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'GET' && pathname === '/api/projects') {
       const rows = db.prepare(`${PROJECT_SQL} ORDER BY COALESCE(last_ts, p.updated_ts) DESC`).all();
-      return send(res, 200, { projects: rows.map(shapeProject) });
+      // each project's worktrees with recent activity (or something waiting on you), for the indicators
+      const now = Date.now();
+      const wt = worktreeStatus(
+        db.prepare("SELECT project, worktree, ts, kind, needs_you, resolved FROM events WHERE worktree != '' AND (ts >= ? OR (needs_you = 1 AND resolved = 0)) ORDER BY ts DESC, id DESC LIMIT 20000").all(now - QUIET_MS),
+        now
+      );
+      return send(res, 200, { projects: rows.map((r) => ({ ...shapeProject(r), worktrees: wt[r.name] || [] })) });
     }
 
     let pm = pathname.match(/^\/api\/projects\/([^/]+)$/);
