@@ -8,12 +8,19 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { leftOff, WINDOW_DAYS } from '../lib/leftoff.js';
+import { openTeams, TeamError } from './teams.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'web');
 const PORT = Number(process.env.PORT || 7777);
 const HOST = process.env.HOST || '127.0.0.1';
 const TOKEN = process.env.AGENTSBUZZ_TOKEN || '';
+const PROFILE = process.env.AGENTSBUZZ_PROFILE || 'personal';
+const TEAM_KEY = process.env.AGENTSBUZZ_TEAM_KEY || '';
+if (TEAM_KEY && TEAM_KEY === TOKEN) throw new Error('Use a separate owner key for Teams');
+if (PROFILE === 'work' && (!process.env.AGENTSBUZZ_DB || !TOKEN || !TEAM_KEY || process.env.AGENTSBUZZ_WAKE === '1')) {
+  throw new Error('Work requires a dedicated database, feed token and Teams owner key with wake off');
+}
 const DB_PATH = process.env.AGENTSBUZZ_DB || path.join(__dirname, '..', 'data', 'buzz.db');
 
 const KINDS = new Set(['started', 'progress', 'milestone', 'blocked', 'done', 'pr', 'error', 'note']);
@@ -74,6 +81,7 @@ for (const col of ['delivered_ts INTEGER NOT NULL DEFAULT 0', "delivered_via TEX
     /* already there */
   }
 }
+const teams = openTeams(db, PROFILE, Date.now, Boolean(TEAM_KEY));
 const STALE_SESSION_MS = 30 * 60 * 1000; // a session quiet this long counts as gone; its messages go to the next agent on the project
 
 const insertEvent = db.prepare(`
@@ -271,6 +279,24 @@ const server = http.createServer(async (req, res) => {
       return serveStatic(req, res, pathname);
     }
     if (!authed(req, url)) return send(res, 401, { error: 'unauthorized' });
+
+    if (pathname === '/api/teams' || pathname.startsWith('/api/teams/')) {
+      const key = req.headers['x-agentsbuzz-owner'];
+      const owner = !TEAM_KEY || (typeof key === 'string' && crypto.timingSafeEqual(digest(key), digest(TEAM_KEY)));
+      let body;
+      if (req.method === 'POST') {
+        try { body = JSON.parse(await readBody(req, 16_384)); }
+        catch { return send(res, 400, { error: 'invalid json' }); }
+      }
+      try {
+        const result = teams(req.method, url, body, owner);
+        if (req.method === 'POST') broadcast('teams', { changed: true });
+        return send(res, 200, result);
+      } catch (e) {
+        if (e instanceof TeamError) return send(res, e.code, { error: e.message });
+        throw e;
+      }
+    }
 
     if (req.method === 'GET' && pathname === '/api/health') {
       return send(res, 200, { ok: true, auth: Boolean(TOKEN), wake: process.env.AGENTSBUZZ_WAKE === '1' });

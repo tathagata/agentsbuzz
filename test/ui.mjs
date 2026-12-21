@@ -432,6 +432,54 @@ assert.equal(await p.locator('.tray:not([hidden])').count(), 0);
   await p.locator('.ps-close').tap();
 }
 
+// A cross-project review and its reusable question, without launching an agent.
+{
+  const dlg = p.locator('#teamsDialog');
+  const btn = (name) => dlg.getByRole('button', { name, exact: true });
+  await p.tap('#teams');
+  await btn('New mission').click();
+  await dlg.getByLabel('Shared goal').fill('Check delivery after a lost reply');
+  await dlg.getByLabel('Success criteria').fill('One effect for each operation');
+  for (const box of await dlg.locator('.tm-projects input:checked').all()) await box.uncheck();
+  await dlg.locator('.tm-projects input[value="trailmap"]').check();
+  await dlg.locator('.tm-projects input[value="cookbook"]').check();
+  await dlg.locator('input[value="retries"]').check();
+  await dlg.getByText('2 projects · 6 reviews · No agents launched').waitFor();
+  await btn('Create mission').click();
+  await dlg.locator('.tm-task').first().waitFor();
+  assert.equal(await dlg.locator('.tm-task').count(), 6);
+  assert.equal(await dlg.locator('.tm-group').count(), 2);
+  const qa = dlg.locator('.tm-task').filter({ hasText: 'QA' }).first();
+  await qa.locator('summary').first().click();
+  await qa.getByText('Record result').click();
+  await qa.getByLabel('Reviewed by').fill('paper');
+  await qa.getByLabel('Evidence').fill('Check <img src=x> only as text');
+  await qa.getByText('Propose a lesson').click();
+  await qa.getByLabel('Review question').fill('Did a repeated delivery create two records?');
+  await qa.getByLabel('Skip if').fill('Multiple results expected');
+  await btn('Submit for review').click();
+  await qa.getByText('Needs review').click();
+  assert.equal(await qa.locator('img').count(), 0);
+  await btn('Accept review').click();
+  await btn('Lessons (1)').click();
+  await btn('Generalize').click();
+  await dlg.getByLabel('Reusable question').fill('Does the same key cause one effect?');
+  await dlg.getByLabel('Skip if').fill('Read only');
+  await dlg.getByLabel('Second case').fill('Synthetic order fixture');
+  await btn('Share across projects').click();
+  await dlg.getByText('Generic question for work').click();
+  assert.ok(await btn('Copy generic question').isVisible());
+  assert.doesNotMatch(await dlg.locator('details').first().textContent(), /cookbook|trailmap|Synthetic order|same key/);
+  for (const width of [320, 390, 760]) {
+    await p.setViewportSize({ width, height: 800 });
+    assert.ok(await dlg.locator('.tm-body').evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+  }
+  await btn('Retire').click();
+  await dlg.getByText('No lessons yet.', { exact: false }).waitFor();
+  await btn('Close').click();
+  await p.setViewportSize({ width: 390, height: 800 });
+}
+
 assert.deepEqual(errs, []);
 assert.deepEqual(cspViolations, [], 'the app must work under its Content-Security-Policy');
 console.log('PASS');

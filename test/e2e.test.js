@@ -272,7 +272,8 @@ test('MCP update_project sets the plan', async () => {
   for (let i = 0; i < 50 && out.trim().split('\n').length < 3; i++) await new Promise((r) => setTimeout(r, 100));
   p.kill();
   const lines = out.trim().split('\n').map((l) => JSON.parse(l));
-  assert.deepEqual(lines.find((l) => l.id === 2).result.tools.map((t) => t.name), ['post_update', 'update_project', 'get_messages']);
+  assert.deepEqual(lines.find((l) => l.id === 2).result.tools.map((t) => t.name),
+    ['post_update', 'update_project', 'get_messages', 'list_team_tasks', 'claim_team_task', 'submit_team_result']);
   assert.equal(lines.find((l) => l.id === 3).result.content[0].text, 'Project updated.');
   const got = await (await fetch(`${BASE}/api/projects/mcp-proj`, { headers: auth })).json();
   assert.equal(got.focus, 'Writing tests');
@@ -379,4 +380,46 @@ test('MCP get_messages hands over waiting messages', async () => {
   const lines = r.out.trim().split('\n').map((l) => JSON.parse(l));
   assert.match(lines.find((l) => l.id === 2).result.content[0].text, /rename the module/);
   assert.match(lines.find((l) => l.id === 3).result.content[0].text, /No new messages/);
+});
+
+test('a team assignment moves from a project-scoped MCP session to owner review', { timeout: 10000 }, async (t) => {
+  const cwd = path.join(tmp, 'harbor');
+  fs.mkdirSync(path.join(cwd, '.git'), { recursive: true });
+  await postJson('/api/events', { project: 'harbor', summary: 'fixture' });
+  const { json: mission, status } = await postJson('/api/teams', {
+    projects: ['harbor'], goal: 'Review a form', acceptance: 'No hidden errors', tags: ['interface'], lead: 'ui',
+  });
+  assert.equal(status, 200);
+  const p = spawn(process.execPath, [path.join(root, 'mcp/server.js')], {
+    cwd, env: { ...env, AGENTSBUZZ_HARNESS: 'fixture', AGENTSBUZZ_PROJECT: 'harbor' },
+  });
+  t.after(() => p.kill());
+  const { createInterface } = await import('node:readline');
+  const output = createInterface({ input: p.stdout })[Symbol.asyncIterator]();
+  let counter = 1;
+  async function call(name, args) {
+    const message = { id: counter++, method: 'tools/call', jsonrpc: '2.0', params: { name, arguments: args } };
+    p.stdin.write(JSON.stringify(message) + '\n');
+    const { value } = await output.next();
+    const response = JSON.parse(value);
+    assert.equal(response.id, message.id);
+    assert.ok(!response.result.isError, value);
+    return response.result.content[0].text;
+  }
+  const { tasks } = JSON.parse(await call('list_team_tasks', { project: 'other' }));
+  assert.equal(tasks.length, 2);
+  const id = tasks[0].id;
+  const brief = await call('claim_team_task', { id });
+  assert.match(brief, /Review harbor/);
+  assert.doesNotMatch(brief, /"lease"/);
+  assert.equal((await get('/api/teams/tasks?project=harbor')).tasks.length, 1);
+  await call('submit_team_result', { id, evidence: 'Checked an empty form', question: 'Is the error visible?',
+    exception: 'Read-only display', topic: 'interface' });
+  const board = await get('/api/teams');
+  const task = board.missions.find((m) => m.id === mission.id).tasks[0];
+  assert.equal(task.state, 'review');
+  assert.equal(task.harness, 'fixture');
+  assert.equal(board.lessons.length, 0);
+  await postJson(`/api/teams/tasks/${id}/accept`, { project: 'harbor', result_id: task.result_id });
+  assert.equal((await get('/api/teams')).lessons[0].scope, 'pending');
 });

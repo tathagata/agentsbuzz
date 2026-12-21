@@ -10,6 +10,7 @@
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icon.svg">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/teams.css">
   <title>agentsbuzz</title>
 </head>
 <body>
@@ -18,6 +19,7 @@
       <button id="back" class="icon-btn" type="button" aria-label="Back" hidden>&#8592;</button>
       <h1 id="title">Projects</h1>
       <span id="conn" class="conn" role="status" aria-label="connecting"></span>
+      <button id="teams" class="toggle" type="button" aria-haspopup="dialog">Teams</button>
       <button id="quiet" class="toggle" type="button" aria-pressed="false" hidden>Quiet</button>
       <button id="add" class="toggle" type="button" hidden>New project</button>
       <button id="edit" class="toggle" type="button" hidden>Edit</button>
@@ -39,6 +41,7 @@
   </div>
   <div id="dockSheet" class="dk-sheet" hidden></div>
   <div id="postSheet" class="ps-layer" hidden></div>
+  <dialog id="teamsDialog" aria-labelledby="teamsTitle"></dialog>
 
   <dialog id="auth">
     <form method="dialog" id="authForm">

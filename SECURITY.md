@@ -77,3 +77,7 @@ Out of scope, because it is how the tool is meant to work:
 ## Keeping private information out of this repository
 
 Commit messages, pull request text and issues are as permanent as the code. The rules for what never goes in them are in [`AGENTS.md`](AGENTS.md) and apply to people and agents alike. If you find private information already published here, report it privately as above.
+
+## Team reviews
+
+Team reviews use the existing authenticated server. The optional `AGENTSBUZZ_TEAM_KEY` separates owner decisions from normal feed access. Without it, the existing single shared credential has both privileges. Do not give agents the owner key. A task claim grants no execution rights and is never delivered through the wake queue. Review [profile boundaries and data handling](docs/teams.md#privacy-and-access) before enabling cross-project reuse. Keep private and public work in separate instances when they require different access controls.

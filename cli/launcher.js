@@ -32,6 +32,13 @@ const F = {
 };
 
 const args = process.argv.slice(2);
+// The personal launcher discovers local history. A work feed must use a separate standalone server.
+if (process.env.AGENTSBUZZ_PROFILE && process.env.AGENTSBUZZ_PROFILE !== 'personal') {
+  console.error('Use an isolated standalone server for the work profile. See docs/teams.md.');
+  process.exit(1);
+}
+const teamKey = process.env.AGENTSBUZZ_TEAM_KEY;
+delete process.env.AGENTSBUZZ_TEAM_KEY; // never pass the owner key to the collector, waker or agent
 const cmd = args[0] && !args[0].startsWith('-') ? args[0] : 'start';
 const flag = (n) => args.includes(`--${n}`);
 const opt = (n) => {
@@ -279,7 +286,7 @@ async function start({ announce = true } = {}) {
   saveConfig(cfg);
 
   const t0 = Date.now();
-  const serverPid = spawnService('server/server.js', { PORT: String(cfg.port), HOST: host, AGENTSBUZZ_TOKEN: cfg.token, AGENTSBUZZ_DB: F.db, AGENTSBUZZ_WAKE: cfg.wake ? '1' : '0' }, F.serverLog);
+  const serverPid = spawnService('server/server.js', { PORT: String(cfg.port), HOST: host, AGENTSBUZZ_TOKEN: cfg.token, AGENTSBUZZ_DB: F.db, AGENTSBUZZ_TEAM_KEY: teamKey, AGENTSBUZZ_WAKE: cfg.wake ? '1' : '0' }, F.serverLog);
   writeJson(F.run, { server: serverPid, startedAt: Date.now() });
   let up = false;
   for (let i = 0; i < 100 && !up; i++) {
