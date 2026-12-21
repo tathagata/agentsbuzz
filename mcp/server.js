@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Minimal MCP server (stdio, newline-delimited JSON-RPC) exposing one tool: post_update.
+// Minimal MCP server (stdio, newline-delimited JSON-RPC) for feed, messages and team reviews.
 // Works with any harness that supports MCP (Claude Code, Codex, Cursor, OpenCode, ...).
 import readline from 'node:readline';
+import { teamTools, teamCall } from './teams.js';
 import { post, putProject, projectFromDir, claimReplies, formatMessages } from '../lib/client.js';
 
 const TOOL = {
@@ -72,9 +73,16 @@ async function handle(msg) {
     });
   }
   if (method === 'ping') return reply(id, {});
-  if (method === 'tools/list') return reply(id, { tools: [TOOL, PROJECT_TOOL, MESSAGES_TOOL] });
+  if (method === 'tools/list') return reply(id, { tools: [TOOL, PROJECT_TOOL, MESSAGES_TOOL, ...teamTools] });
   if (method === 'tools/call') {
     const a = params?.arguments || {};
+    if (teamTools.some((t) => t.name === params?.name)) {
+      try {
+        return reply(id, { content: [{ type: 'text', text: await teamCall(params.name, a) }] });
+      } catch (e) {
+        return reply(id, { isError: true, content: [{ type: 'text', text: e.message }] });
+      }
+    }
     if (params?.name === MESSAGES_TOOL.name) {
       try {
         const msgs = await claimReplies({ project: a.project || projectFromDir(process.cwd()), via: harness });

@@ -52,6 +52,8 @@ Everything runs on your computer. Nothing leaves it unless you choose to reach i
 
 ## Using it
 
+**[Teams](docs/teams.md)** brings one review across several projects into the same feed app. Choose **Teams → New mission**, select projects and review topics, then copy a brief or have a connected agent claim a review through MCP. Accept results and decide separately which lessons to reuse. Cross-project learning is opt-in. No extra service or dependency is required.
+
 | Command | What it does |
 | --- | --- |
 | `./buzz` | Start it and open the feed (safe to run again) |

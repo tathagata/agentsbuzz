@@ -1,0 +1,71 @@
+/* One workspace over the existing feed. Keep selection and forms independent of feed redraws. */
+.bar h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#teams.tm-changed { color: var(--pr); border-color: var(--pr); }
+@media (max-width: 420px) {
+  .bar { gap: 6px; padding-inline: 10px; }
+  .bar .toggle { padding: 6px 9px; white-space: nowrap; }
+}
+#teamsDialog {
+  max-width: 590px; width: calc(100% - 20px); padding: 0; overflow: hidden;
+  max-height: 90dvh; border-radius: 19px; overflow-wrap: anywhere;
+}
+#teamsDialog[open] { display: flex; flex-direction: column; }
+#teamsDialog::backdrop { background: rgba(3, 9, 17, .68); }
+#teamsDialog h2, #teamsDialog h3 { margin: 0; font-size: 1.13rem; letter-spacing: -.02em; }
+#teamsDialog .tm-top, #teamsDialog .tm-nav, #teamsDialog .tm-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#teamsDialog .tm-row { justify-content: space-between; }
+#teamsDialog .tm-top { padding: 10px var(--pad) 0; }
+#teamsDialog .tm-profile { color: var(--muted); font-size: .82rem; text-transform: capitalize; }
+#teamsDialog .tm-nav { padding: 4px var(--pad) 10px; border-bottom: 1px solid var(--line); gap: 4px; }
+#teamsDialog .tm-nav:empty { display: none; }
+#teamsDialog .tm-nav button, #teamsDialog .tm-close { background: transparent; color: var(--muted); padding: 9px; }
+#teamsDialog .tm-close, #teamsDialog .tm-refresh { margin-left: auto; }
+#teamsDialog .tm-nav [aria-pressed=true] { background: var(--raise); color: var(--text); }
+#teamsDialog .tm-body { display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; padding: var(--pad); overflow: auto; overscroll-behavior: contain; }
+#teamsDialog button {
+  background: var(--raise); color: var(--text); padding: 10px 12px; min-height: 42px;
+  font-size: .87rem; font-weight: 600; overflow-wrap: anywhere;
+}
+#teamsDialog button:disabled { opacity: .5; cursor: default; }
+#teamsDialog .tm-primary { background: var(--text); color: var(--bg); }
+#teamsDialog .tm-muted, #teamsDialog .tm-message, #teamsDialog .tm-evidence { font-size: .89rem; color: var(--muted); }
+#teamsDialog .tm-message { padding: 8px var(--pad); background: var(--raise); color: var(--text); }
+#teamsDialog .tm-alert, #teamsDialog .tm-review { font-size: .86rem; color: var(--alert); }
+#teamsDialog .tm-accepted { color: var(--ok); }
+#teamsDialog .tm-claimed, #teamsDialog .tm-kicker { color: var(--pr); }
+#teamsDialog .tm-card, #teamsDialog .tm-group, #teamsDialog .tm-preview {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; text-align: left;
+  width: 100%; padding: 14px; border-radius: var(--radius); border: 1px solid var(--line);
+}
+#teamsDialog .tm-card { background: var(--bg); font-size: 1rem; }
+#teamsDialog .tm-card:hover { border-color: var(--pr); }
+#teamsDialog .tm-kicker { font-weight: 600; font-size: .84rem; }
+#teamsDialog .tm-card .tm-muted { font-weight: 400; }
+#teamsDialog .tm-preview, #teamsDialog .tm-evidence { padding: 12px; border-radius: 10px; background: var(--bg); color: var(--text); white-space: pre-wrap; }
+#teamsDialog summary { padding-block: 11px; cursor: pointer; color: var(--pr); font-size: .91rem; }
+#teamsDialog details[open] > * + * { margin-top: 10px; }
+#teamsDialog .tm-task { border-top: 1px solid var(--line); }
+#teamsDialog .tm-task summary { color: var(--text); }
+#teamsDialog .tm-task summary span:last-child { float: right; font-size: .84rem; }
+#teamsDialog form { grid-template-columns: minmax(0,1fr); }
+#teamsDialog .tm-field { display: grid; grid-template-columns: minmax(0,1fr); gap: 5px; }
+#teamsDialog .tm-sharing { display: flex; gap: 8px; align-items: center; font-size: .9rem; min-height: 42px; }
+#teamsDialog .tm-field, #teamsDialog legend { font-size: .86rem; font-weight: 600; }
+#teamsDialog input:not([type=checkbox]), #teamsDialog select, #teamsDialog textarea {
+  width: 100%; min-width: 0; padding: 10px; border-radius: 9px; background: var(--bg);
+  color: var(--text); border: 1px solid var(--line); font: 400 16px/1.4 var(--font);
+}
+#teamsDialog fieldset { margin: 0; padding: 0; border: none; min-width: 0; }
+#teamsDialog legend { margin-bottom: 6px; padding: 0; }
+#teamsDialog .tm-picks { display: flex; flex-wrap: wrap; gap: 6px; }
+#teamsDialog .tm-projects { max-height: 155px; overflow-y: auto; }
+#teamsDialog .tm-picks label {
+  padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); font-size: .88rem;
+  cursor: pointer; display: flex; align-items: center; gap: 7px; min-height: 40px; max-width: 100%;
+}
+#teamsDialog .tm-picks label:has(:checked) { color: var(--pr); background: var(--raise); border-color: var(--pr); }
+#teamsDialog .tm-picks input { margin: 0; padding: 0; flex: none; accent-color: var(--pr); }
+@media (max-width: 480px) {
+  #teamsDialog { margin: auto auto 0; width: 100%; border-radius: 20px 20px 0 0; }
+  #teamsDialog .tm-body { padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
+}

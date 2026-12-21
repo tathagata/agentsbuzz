@@ -3,6 +3,7 @@ import { renderMarkdown, renderInline } from '/md.js';
 import { assignMonograms, colorFor } from '/avatar.js';
 import { installShortcuts } from '/keys.js';
 import { suggestions, QUICK_REPLIES } from '/suggest.js';
+import { installTeams } from '/teams.js';
 
 const $ = (id) => document.getElementById(id);
 const IMPORTANT = new Set(['milestone', 'done', 'pr', 'blocked', 'error']);
@@ -62,7 +63,12 @@ async function api(path, opts = {}) {
     await askToken();
     return api(path, opts);
   }
-  if (!res.ok) throw new Error(`${res.status} ${path}`);
+  if (!res.ok) {
+    const error = new Error(`${res.status} ${path}`);
+    error.status = res.status;
+    if (path.startsWith('/api/teams')) error.message = (await res.json().catch(() => null))?.error || error.message;
+    throw error;
+  }
   return res.json();
 }
 
@@ -1467,6 +1473,7 @@ function connect() {
     conn.className = 'conn down';
     conn.setAttribute('aria-label', 'reconnecting');
   };
+  es.addEventListener('teams', teamsChanged);
   es.addEventListener('event', (m) => {
     const ev = JSON.parse(m.data);
     ingest(ev);
@@ -1499,6 +1506,7 @@ function connect() {
 }
 
 // ---------- boot ----------
+const teamsChanged = installTeams({ h, api, projects: () => [...state.projects.keys()], current: () => state.route.name });
 $('quiet').setAttribute('aria-pressed', String(state.quiet));
 $('quiet').addEventListener('click', () => {
   state.quiet = !state.quiet;

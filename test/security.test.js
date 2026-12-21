@@ -287,3 +287,68 @@ test('the wake service refuses to run agents for a server without a token', asyn
   assert.match(out, /not waking agents: the server has no token/);
   assert.equal(fs.existsSync(calls), false, 'the agent was never started');
 });
+
+test('a feed token cannot approve lessons or impersonate the owner when Teams is protected', async () => {
+  const key = 'test-not-a-real-owner-key';
+  const isolated = await startServer({ AGENTSBUZZ_TOKEN: TOKEN, AGENTSBUZZ_TEAM_KEY: key });
+  const owner = { ...bearer, 'x-agentsbuzz-owner': key };
+  assert.equal((await raw(isolated, '/api/teams')).status, 401);
+  assert.equal((await raw(isolated, '/api/teams?token=' + TOKEN, { 'x-agentsbuzz-owner': key })).status, 401);
+  assert.equal((await raw(isolated, '/api/teams', bearer)).status, 403);
+  assert.equal((await raw(isolated, '/api/teams', { ...owner, 'sec-fetch-site': 'cross-site' })).status, 403);
+  assert.equal((await raw(isolated, '/api/teams', owner)).status, 200);
+  assert.equal((await raw(isolated, '/api/teams/tasks?project=alpha', bearer)).status, 200);
+  for (const endpoint of ['', '/tasks/1/accept', '/tasks/1/rework', '/tasks/1/record', '/lessons/1', '/1/cancel']) {
+    const r = await fetch(`http://127.0.0.1:${isolated}/api/teams${endpoint}`, {
+      method: 'POST', headers: { ...bearer, 'content-type': 'application/json' }, body: '{}',
+    });
+    assert.equal(r.status, 403, endpoint);
+  }
+});
+
+test('a stale owner configuration or profile change cannot reopen a protected database', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { openTeams } = await import('../server/teams.js');
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec('CREATE TABLE projects(name TEXT); CREATE TABLE events(id INTEGER); CREATE TABLE replies(id INTEGER)');
+    openTeams(db, 'work', Date.now, true);
+    assert.throws(() => openTeams(db, 'personal', Date.now, true), /separate database/);
+    assert.throws(() => openTeams(db, 'work'), /owner key/);
+    assert.throws(() => openTeams(db, 'other'), /Unknown profile/);
+    db.exec("DROP TABLE team_profile; INSERT INTO projects VALUES ('atlas')");
+    assert.throws(() => openTeams(db, 'work', Date.now, true), /fresh database/);
+  } finally {
+    db.close();
+  }
+});
+
+test('another project cannot claim a task by ID or submit a result with the wrong project', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { openTeams } = await import('../server/teams.js');
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec("CREATE TABLE projects(name TEXT); INSERT INTO projects VALUES('atlas'),('cedar')");
+    const route = openTeams(db);
+    const call = (path, body, owner = false) => route('POST', new URL('http://localhost/api/teams' + path), body, owner);
+    call('', { projects: ['atlas'], tags: ['scope'], goal: 'Check the flow', acceptance: 'A clear choice', lead: 'pm' }, true);
+    assert.throws(() => call('/tasks/1/claim', { project: 'cedar', harness: 'paper' }), /unavailable/);
+    const { lease } = call('/tasks/1/claim', { project: 'atlas', harness: 'paper' });
+    assert.throws(() => call('/tasks/1/submit', { project: 'cedar', lease, evidence: 'other' }), /unavailable/);
+    assert.throws(() => call('/tasks/1/submit', { project: 'atlas', lease: 'test-invalid', evidence: 'other' }), /Invalid/);
+    const good = { project: 'atlas', lease, evidence: 'test fixture' };
+    call('/tasks/1/submit', good);
+    assert.throws(() => call('/tasks/1/submit', good), /Invalid/);
+    const dashboard = route('GET', new URL('http://localhost/api/teams'), null, true);
+    assert.ok(!JSON.stringify(dashboard).includes(lease));
+  } finally {
+    db.close();
+  }
+});
+
+test('team content cannot introduce executable markup or external clipboard requests', () => {
+  for (const file of ['web/teams.js', 'web/team-rules.js']) {
+    const src = fs.readFileSync(path.join(root, file), 'utf8');
+    assert.doesNotMatch(src, /\.innerHTML|insertAdjacentHTML|document\.write|setAttribute\(\s*['"]style['"]|https?:\/\//);
+  }
+});
