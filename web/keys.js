@@ -7,6 +7,7 @@ export const SHORTCUTS = [
   { keys: ['k'], group: 'Move', label: 'Previous post' },
   { keys: ['t'], group: 'Move', label: 'Back to the newest' },
   { keys: ['⌘K', '/'], group: 'Go to', label: 'Jump to a project or command' },
+  { keys: ['n'], group: 'Go to', label: 'Next agent waiting on you' },
   { keys: ['g', 'f'], seq: true, group: 'Go to', label: 'Feed (all projects)' },
   { keys: ['g', 'p'], seq: true, group: 'Go to', label: 'Plans' },
   { keys: ['Enter', 'o'], group: 'Selected post', label: 'Show or hide its updates' },
@@ -53,7 +54,8 @@ export function rankItems(query, items) {
 const typing = (el) => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 
 // app: { h, posts(), postInfo(key), go(hash), toggleExpand(key), reply(key), resolve(key),
-//        projectItems(), commands(), toggleQuiet(), toggleDock(open), dockOpen(), back(), toTop() }
+//        projectItems(), commands(), toggleQuiet(), toggleDock(open), dockOpen(), back(), toTop(),
+//        nextTurn(), handoffOpen(), closeHandoff() }
 export function installShortcuts(app) {
   const { h } = app;
   let sel = '';
@@ -239,9 +241,11 @@ export function installShortcuts(app) {
       f: () => info && app.go(app.feedHref(info.project)),
       p: () => info && app.go(app.projectHref(info.project)),
       q: () => app.toggleQuiet(),
+      n: () => app.nextTurn?.(),
       '?': () => openHelp(),
       Escape: () => {
-        if (app.sheetOpen?.()) app.closeComposer();
+        if (app.handoffOpen?.()) app.closeHandoff();
+        else if (app.sheetOpen?.()) app.closeComposer();
         else if (app.dockOpen()) app.toggleDock(false);
         else if (sel) select('');
         else app.back();
