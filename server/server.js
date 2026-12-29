@@ -302,6 +302,15 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'GET' && pathname === '/api/events') {
       const q = url.searchParams;
+      // each project's newest agent post (not a commit), whatever the feed has paged in: the turn queue needs all of them
+      if (q.get('latest') === '1') {
+        const rows = db
+          .prepare(
+            `SELECT * FROM events e WHERE e.id = (SELECT x.id FROM events x WHERE x.project = e.project AND x.harness != 'git' ORDER BY x.ts DESC, x.id DESC LIMIT 1)`
+          )
+          .all();
+        return send(res, 200, { events: rows });
+      }
       const where = [];
       const args = [];
       if (q.get('project')) {
