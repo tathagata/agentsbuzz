@@ -68,7 +68,7 @@ async function handle(msg) {
     return reply(id, {
       protocolVersion: params?.protocolVersion || '2024-11-05',
       capabilities: { tools: {} },
-      serverInfo: { name: 'agentsbuzz', version: '0.1.0' },
+      serverInfo: { name: 'agentsbuzz', version: '0.2.0' },
     });
   }
   if (method === 'ping') return reply(id, {});
