@@ -1,6 +1,6 @@
 {
   "name": "agentsbuzz",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A Twitter-like feed of what your coding agents are doing, across projects and harnesses.",
   "type": "module",
   "private": true,
