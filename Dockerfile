@@ -1,7 +1,7 @@
 # agentsbuzz: feed server, web app and collector in one image (two services in compose).
 # Needs Node 22.13+ (built-in node:sqlite without a flag); node:24-slim is current 24.x.
 # Pinned by digest so a build always starts from the image that was reviewed; Dependabot proposes updates.
-FROM node:24-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9
+FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
