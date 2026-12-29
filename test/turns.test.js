@@ -64,3 +64,8 @@ test('paused and done projects do not ask for a next step; Later puts an item as
   const projects = new Map([['paused-one', { status: 'paused' }]]);
   assert.deepEqual(names(turnQueue({ events: [a, b, c], projects, later: new Set([c.id]), now })), ['web:idle']);
 });
+
+test('a finished turn you marked Handled does not come back as idle', () => {
+  const done = ev({ project: 'web', kind: 'done', needs_you: 1, resolved: 1, ts: now - min });
+  assert.deepEqual(names(turnQueue({ events: [done], now })), []);
+});

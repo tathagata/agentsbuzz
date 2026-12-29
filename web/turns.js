@@ -33,7 +33,7 @@ export function turnQueue({ events = [], replies = [], projects = new Map(), lat
 
   const out = [...asks.values()].map((event) => ({ project: event.project, event, ask: true }));
   for (const [project, e] of newest) {
-    if (asks.has(project) || later.has(e.id) || resting(project)) continue;
+    if (asks.has(project) || later.has(e.id) || e.resolved || resting(project)) continue;
     if (e.kind !== 'done' || now - e.ts > IDLE_MS || (sent.get(project) || 0) > e.ts) continue;
     out.push({ project, event: e, ask: false });
   }

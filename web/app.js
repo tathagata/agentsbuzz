@@ -219,9 +219,11 @@ async function loadReplies() {
   replies.forEach((r) => state.replies.set(r.id, r));
 }
 
+// Everything the turn queue looks at, whatever project the feed is scoped to and however far it has paged:
+// every open question, and each project's newest agent post.
 async function loadNeeds() {
-  const { events } = await api('/api/events?needs=1&limit=50');
-  events.forEach(ingest);
+  const [needs, latest] = await Promise.all([api('/api/events?needs=1&limit=200'), api('/api/events?latest=1')]);
+  [...needs.events, ...latest.events].forEach(ingest);
 }
 
 let refreshTimer;
@@ -1761,7 +1763,8 @@ history.scrollRestoration = 'manual';
 $('dockBtn').addEventListener('click', () => toggleDock());
 $('handoff').addEventListener('pointerenter', holdHandoff);
 $('handoff').addEventListener('focusin', holdHandoff);
-addEventListener('focusin', (ev) => /^(INPUT|TEXTAREA)$/.test(ev.target.tagName) && !ev.target.closest('#handoff') && holdHandoff());
+// typing, not focus: a re-render puts focus back in the box you were in, and that alone must not stop the move
+addEventListener('input', (ev) => /^(INPUT|TEXTAREA)$/.test(ev.target.tagName) && !ev.target.closest('#handoff') && holdHandoff());
 $('scrim').addEventListener('click', () => toggleDock(false));
 addEventListener('scroll', onScroll, { passive: true });
 $('newpill').addEventListener('click', () => {

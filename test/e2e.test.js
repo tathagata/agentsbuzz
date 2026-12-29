@@ -380,3 +380,14 @@ test('MCP get_messages hands over waiting messages', async () => {
   assert.match(lines.find((l) => l.id === 2).result.content[0].text, /rename the module/);
   assert.match(lines.find((l) => l.id === 3).result.content[0].text, /No new messages/);
 });
+
+test("latest=1 gives each project's newest agent post, however far back it is and whatever commits came after", async () => {
+  const post = (o) => fetch(`${BASE}/api/events`, { method: 'POST', headers: auth, body: JSON.stringify({ agent: 'claude', session_id: 'lt', summary: 'x', ...o }) });
+  await post({ project: 'latest-a', harness: 'claude-code', kind: 'done', summary: 'old turn', ts: Date.now() - 5000 });
+  await post({ project: 'latest-a', harness: 'claude-code', kind: 'done', summary: 'newest turn', ts: Date.now() - 2000 });
+  await post({ project: 'latest-a', harness: 'git', agent: 'git', kind: 'commit', summary: 'a commit after it', ts: Date.now() - 1000 });
+  const { events } = await get('/api/events?latest=1');
+  const a = events.filter((e) => e.project === 'latest-a');
+  assert.deepEqual(a.map((e) => e.summary), ['newest turn']);
+  assert.equal(new Set(events.map((e) => e.project)).size, events.length, 'one per project');
+});

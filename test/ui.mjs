@@ -498,6 +498,37 @@ assert.equal(await p.locator('.tray:not([hidden])').count(), 0);
   assert.equal(await p.locator('.turn').count(), 0, 'nobody is waiting: no turn card');
 }
 
+// two agents waiting in one project: the page putting focus back in the answer box is not you typing,
+// so the move still happens; actually typing there does stop it
+{
+  const t0 = Date.now();
+  await j('/api/events', [
+    { project: 'flow-d', harness: 'claude-code', agent: 'claude', session_id: 'fd1', kind: 'blocked', needs_you: true, summary: 'First question in d', ts: t0 - 30 * min },
+    { project: 'flow-d', harness: 'claude-code', agent: 'claude', session_id: 'fd2', kind: 'blocked', needs_you: true, summary: 'Second question in d', ts: t0 - 29 * min },
+    { project: 'flow-d', harness: 'claude-code', agent: 'claude', session_id: 'fd3', kind: 'blocked', needs_you: true, summary: 'Third question in d', ts: t0 - 28 * min },
+    { project: 'flow-e', harness: 'claude-code', agent: 'claude', session_id: 'fe', kind: 'blocked', needs_you: true, summary: 'Question in e', ts: t0 - 20 * min },
+  ]);
+  await p.evaluate(() => (location.hash = '#/f/flow-d'));
+  await p.reload();
+  await p.waitForFunction(() => /First question/.test(document.querySelector('.turn .tc-what')?.textContent || ''));
+  await p.locator('.turn textarea').tap();
+  await p.keyboard.type('one');
+  await p.keyboard.press('Enter');
+  await p.waitForFunction(() => /flow-e/.test(document.querySelector('#handoff .ho-who')?.textContent || ''));
+  await p.waitForFunction(() => location.hash === '#/f/flow-e', null, { timeout: 4000 });
+
+  await p.evaluate(() => (location.hash = '#/f/flow-d'));
+  await p.waitForFunction(() => /Second question/.test(document.querySelector('.turn .tc-what')?.textContent || ''));
+  await p.locator('.turn textarea').tap();
+  await p.keyboard.type('two');
+  await p.keyboard.press('Enter');
+  await p.waitForFunction(() => /flow-e/.test(document.querySelector('#handoff .ho-who')?.textContent || ''));
+  await p.locator('.turn textarea').tap();
+  await p.keyboard.type('w');
+  await sleep(2400);
+  assert.equal(await p.evaluate(() => location.hash), '#/f/flow-d', 'typing holds the move');
+}
+
 assert.deepEqual(errs, []);
 assert.deepEqual(cspViolations, [], 'the app must work under its Content-Security-Policy');
 console.log('PASS');
