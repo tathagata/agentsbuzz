@@ -171,8 +171,11 @@ test('Claude Code session: start, finished turn, ignores subagents, handles part
   fs.appendFileSync(file, full.slice(0, 40)); // partial line
   await sleep(500);
   fs.appendFileSync(file, full.slice(40));
-  const done = await waitFor(async () => (await events('&project=alpha')).find((e) => e.kind === 'done' && e.session_id === 'sess-1'), 'done');
-  assert.equal(done.summary, 'Added audit export and tests, all green.');
+  // wait for this turn's own text: under load the quiet timer can post the earlier line first, which is fine
+  const done = await waitFor(
+    async () => (await events('&project=alpha')).find((e) => e.kind === 'done' && e.session_id === 'sess-1' && e.summary === 'Added audit export and tests, all green.'),
+    'done'
+  );
   assert.equal(done.harness, 'claude-code');
   assert.ok(!(await events()).some((e) => e.summary.includes('SECRET')));
 });
@@ -268,5 +271,6 @@ test('survives a restart without re-posting old turns', async () => {
     stdio: 'ignore',
   });
   await sleep(2500);
-  assert.equal((await events()).length, before);
+  const after = await events();
+  assert.equal(after.length, before, JSON.stringify(after.slice(0, after.length - before).map((e) => [e.project, e.kind, e.summary])));
 });
