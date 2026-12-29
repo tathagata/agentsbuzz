@@ -19,20 +19,25 @@ delete base.AGENTSBUZZ_TOKEN;
 delete base.AGENTSBUZZ_URL;
 
 const servers = [];
+// Ready means this server said it is listening. Probing the port is not enough: if the port was taken
+// (by another server in this file, say), the probe would get an answer from that one instead, and a
+// test of the server without a token would quietly run against the one with a token.
 async function startServer(env) {
-  const port = 24000 + Math.floor(Math.random() * 900) + servers.length;
-  const p = spawn(process.execPath, [path.join(root, 'server/server.js')], {
-    env: { ...base, PORT: String(port), AGENTSBUZZ_DB: path.join(tmp, `s${port}.db`), ...env },
-    stdio: 'ignore',
-  });
-  servers.push(p);
-  for (let i = 0; i < 50; i++) {
-    try {
-      await fetch(`http://127.0.0.1:${port}/`);
-      return port;
-    } catch {
-      await new Promise((r) => setTimeout(r, 100));
-    }
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const port = 24000 + Math.floor(Math.random() * 900);
+    const p = spawn(process.execPath, [path.join(root, 'server/server.js')], {
+      env: { ...base, PORT: String(port), AGENTSBUZZ_DB: path.join(tmp, `s${port}.db`), ...env },
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    servers.push(p);
+    const up = await new Promise((resolve) => {
+      let out = '';
+      p.stdout.on('data', (d) => (out += d) && /listening on/.test(out) && resolve(true));
+      p.once('exit', () => resolve(false));
+      setTimeout(() => resolve(false), 10000);
+    });
+    if (up) return port;
+    p.kill();
   }
   throw new Error('server did not start');
 }
